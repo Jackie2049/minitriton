@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- MiniTriton square icon: tile mosaic with the moon-in-tile hero block
+       on a GitHub-dark badge; reads at favicon and social sizes. -->
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="#0d1117"/>
+  <g>
+    <rect x="112" y="112" width="128" height="128" rx="26" fill="#8b949e"/>
+    <rect x="272" y="112" width="128" height="128" rx="26" fill="#8b949e" opacity="0.72"/>
+    <rect x="112" y="272" width="128" height="128" rx="26" fill="#8b949e" opacity="0.48"/>
+    <rect x="272" y="272" width="128" height="128" rx="26" fill="#d7263d"/>
+    <!-- crescent moon inside the hero tile (evenodd subtraction) -->
+    <path fill="#e6e8ff" fill-rule="evenodd"
+          d="M 297 336 a 38 38 0 1 0 76 0 a 38 38 0 1 0 -76 0 Z
+             M 329 319 a 32 32 0 1 0 64 0 a 32 32 0 1 0 -64 0 Z"/>
+  </g>
+</svg>

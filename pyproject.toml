@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minitriton"
+version = "0.1.0"
+description = "MiniTriton: Python tile DSL -> MLIR -> PTX -> GPU (eager tensor library + tile-level compiler)"
+authors = [{name = "Kimi K3 (Moonshot AI)"}]
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+# NOTE: the MLIR Python bindings (mlir>=22) are a hard runtime dependency
+# of `import minitriton` but are deliberately NOT in `dependencies`:
+# they are not published on PyPI, so declaring them would make
+# `pip install .` unresolvable. Install them via conda-forge or the
+# mlir-wheels index (commands: see README Quick start); minitriton
+# raises an actionable ImportError naming both routes when they are
+# missing (minitriton/_mlir.py).
+dependencies = [
+    "numpy",
+    "cuda-python>=12,<13",
+]
+
+[project.urls]
+Repository = "https://github.com/MoonshotAI/minitriton"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+cpu-sparse = ["scipy"]
+# examples/render_gallery.py also shells out to a system ffmpeg
+gallery = ["pillow"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["minitriton*"]
+exclude = ["tests*", "benchmarks*", "examples*"]
+
+# Verified toolchain record (install commands: see README Quick start):
+#   mlir                  22.1.0  hea31c11_0        (conda-forge)
+#   mlir-python-bindings  22.1.0  py310hb384733_0   (conda-forge)
+#   libmlir22             22.1.0  hb700be7_0        (conda-forge)
+#   llvm-tools(-22)       22.1.0  h3b15d91_0        (conda-forge; provides llc/opt with NVPTX)
+#   cuda-python           12.9.7                    (PyPI)
+#   ptxas                 12.4    /usr/local/cuda/bin/ptxas (system CUDA)
+# Optional at runtime (CPU-backend sparse oracle only; the GPU path does not use it):
+#   scipy                 1.15.3  (conda-forge, csr_matrix reference)
+# Distributed (not a pip dependency; ctypes lookup order: $MT_NCCL_LIB ->
+# site-packages/nvidia/nccl/lib of pip nvidia-nccl-cu* -> system ldconfig):
+#   libnccl               2.28.9 (pip nvidia-nccl-cu13) / 2.25.1 (system)
+# Benchmarks only (never runtime dependencies of minitriton; tests/ do not import):
+#   torch                 2.6.0                     (PyPI; pulls triton 3.2.0 as a dependency)
+#   matplotlib            3.x                       (PyPI, roofline figures)
+[tool.minitriton.toolchain]
+mlir = "22.1.0 (conda-forge build hea31c11_0)"
+mlir-python-bindings = "22.1.0 (conda-forge build py310hb384733_0)"
+llvm-tools = "22.1.0 (conda-forge build h3b15d91_0, provides llc with NVPTX)"
+cuda-python = "12.9.7"
+ptxas = "/usr/local/cuda/bin/ptxas"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

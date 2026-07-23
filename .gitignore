@@ -1,0 +1,43 @@
+# ---- python ----
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ---- toolchain env (local conda; do not upload) ----
+.conda-env/
+.miniconda/
+
+# ---- build intermediates (.mlir/.ll/.ptx/.cubin, MINITRITON_BUILD_DIR default) ----
+build/
+
+# ---- temp files ----
+*.init.pt
+
+# ---- generated artifacts (regenerate locally from the scripts; tracked media lives in assets/ only) ----
+benchmarks/**/*.png
+benchmarks/**/*.svg
+benchmarks/**/*.pdf
+benchmarks/**/*.csv
+benchmarks/**/*.json
+benchmarks/**/*.npz
+examples/*.png
+examples/*.svg
+examples/*.pdf
+examples/*.mp4
+assets/*.csv
+
+# ---- local caches ----
+
+# local-only docs (not published; keep on disk)
+AGENTS.md
+AGENTS.zh-CN.md
+README_CN.md
+
+# ---- run logs (embed local paths; do not upload) ----
+benchmarks/**/*.log
+
+# ---- pip install artifacts ----
+*.egg-info/
+dist/
+# stray local logo raster (unreferenced)
+assets/logo.png

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 480 120">
+  <!-- MiniTriton logo v2: tile mosaic with a moon-in-tile hero block
+       (Moonshot "dark side of the moon") in Kimi violet; neutral grays
+       read on both GitHub themes. -->
+  <g>
+    <rect x="8"   y="14" width="44" height="44" rx="9" fill="#8b949e"/>
+    <rect x="60"  y="14" width="44" height="44" rx="9" fill="#8b949e" opacity="0.72"/>
+    <rect x="8"   y="66" width="44" height="44" rx="9" fill="#8b949e" opacity="0.48"/>
+    <rect x="60"  y="66" width="44" height="44" rx="9" fill="#d7263d"/>
+    <!-- crescent moon inside the violet tile (outer circle minus inner,
+         evenodd) -->
+    <path fill="#e6e8ff" fill-rule="evenodd"
+          d="M 67 86 a 13 13 0 1 0 26 0 a 13 13 0 1 0 -26 0 Z
+             M 78 80 a 11 11 0 1 0 22 0 a 11 11 0 1 0 -22 0 Z"/>
+  </g>
+  <text x="128" y="80" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"
+        font-size="54" font-weight="700" letter-spacing="0.5"
+        fill="#6e7681">Mini</text>
+  <text x="262" y="80" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"
+        font-size="54" font-weight="700" letter-spacing="0.5"
+        fill="#d7263d">Triton</text>
+</svg>
