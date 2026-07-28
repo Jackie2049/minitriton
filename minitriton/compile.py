@@ -351,10 +351,32 @@ def _plan(g: _Graph, out: _Node):
 # fused kernel codegen (reuses the DSL pipeline via source generation)
 # ---------------------------------------------------------------------------
 
+from collections import OrderedDict
+
 from .device.cuda.elementwise import _source_kernel  # noqa: E402
 from .device.cuda import kernels as _kk  # noqa: E402
 
-_FUSED_CACHE: dict = {}
+_FUSED_CACHE: OrderedDict = OrderedDict()
+_FUSED_CACHE_CAP = 1024
+
+
+def _fused_cache_get(key):
+    """Get from the LRU cache, promoting the entry."""
+    k = _FUSED_CACHE.get(key)
+    if k is not None:
+        _FUSED_CACHE.move_to_end(key)
+    return k
+
+
+def _fused_cache_put(key, value):
+    """Put into the LRU cache, evicting oldest entries if over capacity."""
+    _FUSED_CACHE[key] = value
+    _FUSED_CACHE.move_to_end(key)
+    while len(_FUSED_CACHE) > _FUSED_CACHE_CAP:
+        _FUSED_CACHE.popitem(last=False)
+
+
+
 
 
 def _fused_name(prefix: str, key) -> str:
@@ -370,7 +392,7 @@ def _fused_name(prefix: str, key) -> str:
 def _ew_kernel(expr: str, n_inputs: int, scalars: list,
                leaf_casts: list) -> Kernel:
     key = ("fused_ew", expr, n_inputs, tuple(scalars), tuple(leaf_casts))
-    k = _FUSED_CACHE.get(key)
+    k = _fused_cache_get(key)
     if k is not None:
         return k
     name = _fused_name("fused_ew", key)
@@ -393,13 +415,13 @@ def {name}({", ".join(params[:-1])}, BLOCK: tl.constexpr):
 {body}
     tl.store(out_ptr + offs, {expr}, mask=m)
 """, params, frozenset({"BLOCK"}))
-    _FUSED_CACHE[key] = k
+    _fused_cache_put(key, k)
     return k
 
 
 def _mm_epi_kernel(expr: str) -> Kernel:
     key = ("fused_mm", expr)
-    k = _FUSED_CACHE.get(key)
+    k = _fused_cache_get(key)
     if k is not None:
         return k
     name = _fused_name("fused_mm", key)
@@ -442,7 +464,7 @@ def {name}(a_ptr, b_ptr, bias_ptr, c_ptr, M, N, K, sam, sbk,
 """, ["a_ptr", "b_ptr", "bias_ptr", "c_ptr", "M", "N", "K", "sam", "sbk",
       "BM", "BN", "BK", "EVEN_MK", "EVEN_KN", "EVEN_MN"],
     frozenset({"BM", "BN", "BK", "EVEN_MK", "EVEN_KN", "EVEN_MN"}))
-    _FUSED_CACHE[key] = k
+    _fused_cache_put(key, k)
     return k
 
 
@@ -451,7 +473,7 @@ def _mma_epi_kernel(expr: str) -> Kernel:
     and autotune surface, the epilogue applied on the f32 C fragment,
     then store_m4 (bf16 packed / f32)."""
     key = ("fused_mma_epi", expr)
-    k = _FUSED_CACHE.get(key)
+    k = _fused_cache_get(key)
     if k is not None:
         return k
     name = _fused_name("fused_mma_epi", key)
@@ -524,7 +546,7 @@ def {name}(a_ptr, b_ptr, c_ptr, M, N, K, sam, sbk, bias_ptr,
         tl.store(c_ptr + offs_m[:, None] * N + offs_n[None, :], v, mask=cm,
                  EPI=EPI)
 """, params, frozenset(params[9:]))
-    _FUSED_CACHE[key] = k
+    _fused_cache_put(key, k)
     return k
 
 
@@ -533,7 +555,7 @@ def _mm_v2_epi_kernel(expr: str) -> Kernel:
     clone with an arbitrary elementwise ``expr`` (from the r2v fusion
     rule) applied to the f32 accumulator before the store."""
     key = ("fused_mm_v2_epi", expr)
-    k = _FUSED_CACHE.get(key)
+    k = _fused_cache_get(key)
     if k is not None:
         return k
     name = _fused_name("fused_mm_v2_epi", key)
@@ -609,7 +631,7 @@ def {name}(a_ptr, b_ptr, c_ptr, M, N, K, sam, sbk, bias_ptr,
         cm = (offs_m[:, None] < M) & (offs_n[None, :] < N)
         tl.store(c_ptr + offs_m[:, None] * N + offs_n[None, :], v, mask=cm)
 """, params, frozenset(params[9:]))
-    _FUSED_CACHE[key] = k
+    _fused_cache_put(key, k)
     return k
 
 
