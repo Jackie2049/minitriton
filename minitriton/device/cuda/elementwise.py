@@ -17,6 +17,8 @@ from ... import precision as _prec
 from ...frontend import types as tl_types
 from ...frontend.code_generator import Kernel
 from ...tensor import Tensor, empty, _contig_strides, promote_dtype
+from collections import OrderedDict
+from functools import lru_cache
 
 _NUM_WARPS = 4
 _THREADS = _NUM_WARPS * 32
@@ -691,8 +693,22 @@ def _compute_dt(kind: str, out_dtype):
 # allocates the output and refreshes buffer pointers / scalar values.
 # _PLAN_CAP guards pathological growth.
 
-_PLANS: dict = {}
+_PLANS: OrderedDict = OrderedDict()
 _PLAN_CAP = 32768
+
+
+def _evict_plan() -> None:
+    """Drop the oldest plan entry when over capacity."""
+    if len(_PLANS) >= _PLAN_CAP:
+        _PLANS.popitem(last=False)
+
+
+def _plan_get(key):
+    """Get a plan from the LRU cache, promoting it to most-recently-used."""
+    ent = _PLANS.get(key)
+    if ent is not None:
+        _PLANS.move_to_end(key)
+    return ent
 
 
 def _plan_out(plan):
@@ -708,25 +724,25 @@ def _plan_put(key, fl, out, numel: int):
     padded_numel, fl)."""
     if fl is None or numel == 0:
         return
-    if len(_PLANS) >= _PLAN_CAP:
-        _PLANS.clear()
+    _evict_plan()
     from ...tensor import _contig_strides
     _PLANS[key] = (numel, out.shape, out.dtype, _contig_strides(out.shape),
                    out._storage.nelem, fl)
+    _PLANS.move_to_end(key)
 
 
 def _map(a: Tensor, out_dtype, expr: str, kind: str = "arith",
          name: str = "map") -> Tensor:
     """contiguous()/astype()/unary engine: flat if possible, else nd."""
     key = ("m", name, expr, out_dtype, a.shape, a._st, a.dtype, a._offset)
-    plan = _PLANS.get(key)
+    plan = _plan_get(key)
     if plan is not None:
         out = _plan_out(plan)
         plan[5]((a._buffer_arg(), out._buffer_arg(), plan[0]))
         return out
     nkey = ("mnd", name, expr, out_dtype, a.shape, a._st, a.dtype,
             a._offset)
-    ent = _PLANS.get(nkey)
+    ent = _plan_get(nkey)
     if ent is not None:
         fl, args, meta = ent
         out = _plan_out(meta)
@@ -752,12 +768,12 @@ def _map(a: Tensor, out_dtype, expr: str, kind: str = "arith",
     fl, args = launch_nd(k, len(shape), shape,
                             [operand_spec(t, shape)], out._buffer_arg())
     if fl is not None:
-        if len(_PLANS) >= _PLAN_CAP:
-            _PLANS.clear()
+        _evict_plan()
         from ...tensor import _contig_strides
         _PLANS[nkey] = (fl, args, (out.numel(), out.shape, out.dtype,
                                    _contig_strides(out.shape),
                                    out._storage.nelem, None))
+        _PLANS.move_to_end(nkey)
     return out
 
 
@@ -790,9 +806,23 @@ def _binary_nd(a: Tensor, b: Tensor, out_dtype, expr: str, compute,
     bv = b.broadcast_to(shape) if b.shape != shape else b
     sa = operand_spec(av, shape)
     sb = operand_spec(bv, shape)
+    nkey = ("ndb", name, expr, len(shape), a.dtype, b.dtype,
+            out_dtype, compute, sa[2], sb[2])
+    ent = _plan_get(nkey)
+    if ent is not None:
+        fl, args = ent
+        args[0] = sa[0]  # buffer_arg
+        args[1] = sb[0]
+        args[2] = out._buffer_arg()
+        fl(args)
+        return out
     k = nd_binary(f"ndb_{name}", expr, len(shape), a.dtype, b.dtype,
                      out_dtype, compute, sa[2], sb[2])
-    launch_nd(k, len(shape), shape, [sa, sb], out._buffer_arg())
+    fl, args = launch_nd(k, len(shape), shape, [sa, sb], out._buffer_arg())
+    if fl is not None:
+        _evict_plan()
+        _PLANS[nkey] = (fl, args)
+        _PLANS.move_to_end(nkey)
     return out
 
 
@@ -800,7 +830,7 @@ def binary(op: str, a: Tensor, b: Tensor, out_dtype) -> Tensor:
     import numpy as np
     pkey = ("b", op, out_dtype, a.shape, a._st, a.dtype, a._offset,
             b.shape, b._st, b.dtype, b._offset)
-    plan = _PLANS.get(pkey)
+    plan = _plan_get(pkey)
     if plan is not None:
         out = _plan_out(plan)
         plan[5]((a._buffer_arg(), b._buffer_arg(), out._buffer_arg(),
@@ -880,7 +910,7 @@ def binary_scalar(op: str, a: Tensor, s, side: str, out_dtype) -> Tensor:
     pkey = ("s", op, side, s_kind, sval_key, out_dtype, a.shape, a._st,
             a.dtype, a._offset)
     if not big_int:
-        plan = _PLANS.get(pkey)
+        plan = _plan_get(pkey)
         if plan is not None:
             out = _plan_out(plan)
             plan[5]((a._buffer_arg(), out._buffer_arg(), s_val, plan[0]))
@@ -930,7 +960,7 @@ def swiglu(a: Tensor, b: Tensor, out_dtype) -> Tensor:
     import numpy as np
     pkey = ("w", "swiglu", out_dtype, a.shape, a._st, a.dtype, a._offset,
             b.shape, b._st, b.dtype, b._offset)
-    plan = _PLANS.get(pkey)
+    plan = _plan_get(pkey)
     if plan is not None:
         out = _plan_out(plan)
         plan[5]((a._buffer_arg(), b._buffer_arg(), out._buffer_arg(),
@@ -965,7 +995,7 @@ def cat(tensors: list[Tensor], dim: int, out_dtype) -> Tensor:
     out_shape = tuple(out_shape)
     ckey = ("cat", dim, out_dtype,
             tuple((t.shape, t._st, t.dtype, t._offset) for t in tensors))
-    ent = _PLANS.get(ckey)
+    ent = _plan_get(ckey)
     if ent is not None:
         meta, pieces = ent
         out = _plan_out(meta)
@@ -1000,9 +1030,9 @@ def cat(tensors: list[Tensor], dim: int, out_dtype) -> Tensor:
             pieces.append((fl, args))
         offset += t.shape[dim]
     if pieces and len(pieces) == len([t for t in tensors if t.numel()]):
-        if len(_PLANS) >= _PLAN_CAP:
-            _PLANS.clear()
+        _evict_plan()
         _PLANS[ckey] = ((out.numel(), out.shape, out.dtype,
                          _contig_strides(out.shape), out._storage.nelem,
                          None), pieces)
+        _PLANS.move_to_end(ckey)
     return out
